@@ -98,7 +98,7 @@ pub fn main(init: std.process.Init) !void {
         try cmdDownload(nostr_ctx, init.io, allocator, source, output_dir, port, parseProxy(args[3..]), want_nostr, want_seed);
     } else if (std.mem.eql(u8, command, "seed")) {
         if (args.len < 3) {
-            log.err("usage: carl seed <file.torrent> [data-dir] [--port p] [--nostr] [--external-ip ip] [--tor-seed] [--tor-control addr] [--tor-cookie path] [--tor-onion-port p] [--tor-socks url] [--i2p-seed] [--i2p-sam host:port] [--description \"...\"]", .{});
+            log.err("usage: carl seed <file.torrent> [data-dir] [--port p] [--proxy url] [--nostr] [--external-ip ip] [--tor-seed] [--tor-control addr] [--tor-cookie path] [--tor-onion-port p] [--tor-socks url] [--i2p-seed] [--i2p-sam host:port] [--description \"...\"]", .{});
             std.process.exit(1);
         }
         // data-dir is optional: when omitted (next arg is a flag or absent),
@@ -199,7 +199,8 @@ fn printUsage(io: std.Io) void {
         \\           [--tor-onion-port p] [--tor-socks url]
         \\           [--i2p-seed] [--i2p-sam host:port] [--description "..."]
         \\           data-dir: defaults to the carl work dir (see below)
-        \\           --nostr: publish NIP-35 torrent event + peer-announce
+        \\           --proxy: seed over outbound connections only
+        \\           --nostr: publish NIP-35 torrent event + peer-announce (metadata only with --proxy)
         \\           --external-ip: public IPv4 for peer-announce (classic seeding)
         \\           --tor-seed: hidden service via Tor ControlPort; requires --nostr
         \\           --i2p-seed: inbound I2P seed via SAM (stable .b32.i2p); requires
@@ -651,8 +652,12 @@ fn cmdSeed(
         log.err("--tor-seed/--i2p-seed advertise a hidden address; do not pass --external-ip", .{});
         std.process.exit(1);
     }
-    if (want_nostr and !hidden_seed and external_ip == null) {
-        log.err("--nostr requires --external-ip <ip>, --tor-seed, or --i2p-seed", .{});
+    if (proxy != null and external_ip != null) {
+        log.err("--proxy and --external-ip are mutually exclusive on seed", .{});
+        std.process.exit(1);
+    }
+    if (want_nostr and !hidden_seed and proxy == null and external_ip == null) {
+        log.err("--nostr requires --external-ip <ip>, --proxy <url>, --tor-seed, or --i2p-seed", .{});
         std.process.exit(1);
     }
 
@@ -743,6 +748,10 @@ fn cmdSeed(
             }, description, null) catch |err| {
                 log.warn("nostr publish failed: {} (continuing seed)", .{err});
             };
+        } else if (proxy != null) {
+            carl.seeding.publish(ctx, allocator, mi, carl.metainfo.infoHash(mi.raw_info), .none, description, proxy) catch |err| {
+                log.warn("nostr publish failed: {} (continuing seed)", .{err});
+            };
         } else {
             const ip = parseIpv4(external_ip.?) orelse {
                 log.err("invalid --external-ip: {s}", .{external_ip.?});
@@ -773,7 +782,7 @@ fn cmdSeed(
         data_dir,
         .seed,
         port,
-        null,
+        proxy,
         listen_bind,
         tor_seed,
         i2p_ptr,

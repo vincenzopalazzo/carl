@@ -35,13 +35,19 @@ carl seed     file.torrent /data --proxy http://127.0.0.1:3128
 If you pass `--proxy` without a value (e.g. it's the last argument), carl exits
 with an error instead of silently running unproxied.
 
+With `seed --proxy`, Carl uploads to downloaders it discovers through a
+tracker and can reach through the proxy. The seed has no incoming listener,
+so peers that also lack one cannot connect to it. `--external-ip` is
+incompatible with this mode. If you add `--nostr`, Carl publishes the NIP-35
+torrent metadata through the proxy and omits the peer announcement.
+
 ## What changes in proxied mode
 
 | Path | Without `--proxy` | With `--proxy` |
 |------|-------------------|----------------|
 | Peer connections | direct TCP | **tunneled** through the proxy |
 | `.onion` peer connections | not used | **tunneled** (requires `socks5h://`; see [tor-hidden-service.md](tor-hidden-service.md)) |
-| Nostr relay `wss://` | direct (TLS) | **clearnet** (proxy not applied; see [tor-hidden-service.md](tor-hidden-service.md)) |
+| Nostr relay `wss://` for ordinary seed publication | direct (TLS) | **tunneled** through the proxy |
 | `http://` trackers | direct | **tunneled** through the proxy |
 | `https://` trackers | direct (TLS) | **tunneled** -- TLS runs over the proxied stream, with certificate verification |
 | UDP trackers (BEP 15) | direct UDP | **disabled** (UDP can't traverse a CONNECT tunnel) |
@@ -234,9 +240,8 @@ Optional flags: `--tor-control host:port`, `--tor-cookie path`,
 
 ## Limitations
 
-- **Nostr `wss` over `--proxy` is not tunneled** -- relay subscribe/publish uses
-  clearnet `wss` while peer TCP (including `.onion`) uses the proxy. See
-  [tor-hidden-service.md](tor-hidden-service.md).
+- For Nostr relay subscriptions, see the proxy split under
+  [Tor hidden-service seeding](#tor-hidden-service-seeding---tor-seed).
 - **Web seeds are not tunneled yet** -- they're disabled when proxied (a
   proxied + Range-aware path is a planned follow-up).
 - **No UDP** -- DHT and UDP trackers are disabled; SOCKS5 UDP `ASSOCIATE` is not
